@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<title>Private Docs Vault</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Helvetica Neue", sans-serif;
+    background: #f4f5f7;
+    color: #1f2430;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .hidden { display: none !important; }
+
+  #lock-screen {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #2b2f77, #4a3f8c);
+    padding: 20px;
+  }
+  .lock-box {
+    background: white;
+    padding: 32px 24px;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 320px;
+    text-align: center;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+  }
+  .lock-box h1 { font-size: 19px; margin: 0 0 6px; }
+  .lock-box p { color: #666; font-size: 13px; margin: 0 0 20px; }
+  .lock-box input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    margin-bottom: 12px;
+    font-size: 16px;
+  }
+  .lock-box button {
+    width: 100%;
+    padding: 12px;
+  }
+  .error { color: #c0392b; font-size: 13px; min-height: 18px; margin-top: 8px; }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px;
+    background: white;
+    border-bottom: 1px solid #e5e7eb;
+    position: sticky;
+    top: 0;
+  }
+  header h1 { font-size: 17px; margin: 0; }
+  header div { display: flex; gap: 8px; }
+
+  main { padding: 16px; }
+
+  .doc-card {
+    background: white;
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .doc-info { min-width: 0; }
+  .doc-name { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .doc-meta { font-size: 12px; color: #888; margin-top: 2px; }
+  .doc-actions { display: flex; gap: 6px; flex-shrink: 0; margin-left: 10px; }
+
+  #empty-state { text-align: center; color: #888; margin-top: 60px; font-size: 14px; }
+
+  button {
+    background: #4a3f8c;
+    color: white;
+    border: none;
+    padding: 10px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button.secondary { background: #eee; color: #333; }
+  button.danger { background: #c0392b; padding: 8px 10px; font-size: 12px; }
+  button.small { padding: 8px 10px; font-size: 12px; }
+
+  .modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.4);
+    display: flex;
+    align-items: flex-end;
+    z-index: 10;
+  }
+  .modal-box {
+    background: white;
+    padding: 20px;
+    border-radius: 16px 16px 0 0;
+    width: 100%;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+  .modal-box h2 { margin: 0 0 16px; font-size: 17px; }
+  .modal-box label { display: block; font-size: 13px; margin: 12px 0 4px; color: #555; }
+  .modal-box input, .modal-box select {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    font-size: 16px;
+  }
+  .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
+  .modal-actions button { flex: 1; }
+  .hint { font-size: 12px; color: #888; margin: 6px 0 0; }
+
+  #footer-note {
+    text-align: center;
+    font-size: 11px;
+    color: #999;
+    padding: 20px 16px 40px;
+  }
+</style>
+</head>
+<body>
+
+<!-- Sperrbildschirm -->
+<div id="lock-screen">
+  <div class="lock-box">
+    <h1>🔒 Private Docs Vault</h1>
+    <p id="lock-subtitle">Lädt…</p>
+    <input type="password" id="password-input" placeholder="Passwort" />
+    <button id="unlock-btn">Entsperren</button>
+    <p id="lock-error" class="error"></p>
+  </div>
+</div>
+
+<!-- Hauptansicht -->
+<div id="main-screen" class="hidden">
+  <header>
+    <h1>Meine Dokumente</h1>
+    <div>
+      <button class="small" id="backup-btn">Backup</button>
+      <button class="secondary small" id="lock-btn">Sperren</button>
+    </div>
+  </header>
+
+  <main>
+    <button id="add-btn" style="width:100%; margin-bottom: 16px;">+ Dokument hinzufügen</button>
+    <div id="doc-list"></div>
+    <p id="empty-state" class="hidden">Noch keine Dokumente vorhanden.</p>
+  </main>
+
+  <div id="footer-note">
+    Alle Daten sind verschlüsselt auf diesem Gerät gespeichert und verlassen es nie.<br/>
+    Erstelle regelmäßig ein Backup – falls Safari den Speicher leert, ist das deine einzige Sicherung.
+  </div>
+</div>
+
+<!-- Modal: Dokument hinzufügen -->
+<div id="add-modal" class="modal hidden">
+  <div class="modal-box">
+    <h2>Dokument hinzufügen</h2>
+    <label>Datei oder Foto</label>
+    <input type="file" id="file-input" accept="*/*" />
+    <p class="hint">Du kannst auch direkt ein Foto aufnehmen oder aus der Fotomediathek wählen.</p>
+
+    <label>Name</label>
+    <input type="text" id="doc-name-input" placeholder="z. B. Hausratversicherung 2026" />
+
+    <label>Kategorie</label>
+    <select id="doc-category-input">
+      <option>Versicherung</option>
+      <option>Vertrag</option>
+      <option>Ausweis / Identität</option>
+      <option>Finanzen</option>
+      <option>Gesundheit</option>
+      <option>Sonstiges</option>
+    </select>
+
+    <div class="modal-actions">
+      <button class="secondary" id="cancel-add-btn">Abbrechen</button>
+      <button id="confirm-add-btn">Speichern</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/*
+  Private Docs Vault – rein clientseitige, verschlüsselte Dokumentenverwaltung.
+  Kein Server, kein Netzwerkzugriff für Dokumentdaten. Alles läuft im Browser.
+
+  Kryptografie:
+  - Schlüsselableitung: PBKDF2 (200.000 Iterationen, SHA-256) aus Passwort + zufälligem Salt
+  - Verschlüsselung: AES-GCM 256 Bit über die native Web Crypto API
+  - Salt + eine "Prüf-Nachricht" liegen in IndexedDB, um das Passwort beim Entsperren zu verifizieren,
+    OHNE das Passwort selbst je zu speichern.
+*/
+
+const DB_NAME = "private-docs-vault";
+const DB_VERSION = 1;
+let db = null;
+let sessionKey = null; // CryptoKey, nur im Speicher, nie persistiert
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const database = req.result;
+      if (!database.objectStoreNames.contains("meta")) {
+        database.createObjectStore("meta", { keyPath: "key" });
+      }
+      if (!database.objectStoreNames.contains("documents")) {
+        database.createObjectStore("documents", { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function idbGet(store, key) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, "readonly");
+    const req = tx.objectStore(store).get(key);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function idbPut(store, value) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, "readwrite");
+    const req = tx.objectStore(store).put(value);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function idbDelete(store, key) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, "readwrite");
+    const req = tx.objectStore(store).delete(key);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function idbGetAll(store) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, "readonly");
+    const req = tx.objectStore(store).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function bufToB64(buf) {
+  let binary = "";
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+function b64ToBuf(b64) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+async function deriveKey(password, saltBuf) {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey(
+    "raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: saltBuf, iterations: 200000, hash: "SHA-256" },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+async function encryptBytes(key, dataBuf) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, dataBuf);
+  return { iv: bufToB64(iv), data: bufToB64(cipherBuf) };
+}
+
+async function decryptBytes(key, ivB64, dataB64) {
+  const iv = new Uint8Array(b64ToBuf(ivB64));
+  const cipherBuf = b64ToBuf(dataB64);
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipherBuf);
+}
+
+// --- UI-Elemente ---
+const lockScreen = document.getElementById("lock-screen");
+const mainScreen = document.getElementById("main-screen");
+const lockSubtitle = document.getElementById("lock-subtitle");
+const passwordInput = document.getElementById("password-input");
+const unlockBtn = document.getElementById("unlock-btn");
+const lockError = document.getElementById("lock-error");
+const lockBtn = document.getElementById("lock-btn");
+const backupBtn = document.getElementById("backup-btn");
+
+const addBtn = document.getElementById("add-btn");
+const addModal = document.getElementById("add-modal");
+const cancelAddBtn = document.getElementById("cancel-add-btn");
+const confirmAddBtn = document.getElementById("confirm-add-btn");
+const fileInput = document.getElementById("file-input");
+const docNameInput = document.getElementById("doc-name-input");
+const docCategoryInput = document.getElementById("doc-category-input");
+
+const docListEl = document.getElementById("doc-list");
+const emptyState = document.getElementById("empty-state");
+
+async function init() {
+  db = await openDb();
+  const salt = await idbGet("meta", "salt");
+  lockSubtitle.textContent = salt
+    ? "Passwort eingeben, um deinen Tresor zu öffnen"
+    : "Erstes Mal hier – lege ein Passwort für deinen Tresor fest";
+}
+init();
+
+unlockBtn.addEventListener("click", doUnlock);
+passwordInput.addEventListener("keydown", (e) => { if (e.key === "Enter") doUnlock(); });
+
+async function doUnlock() {
+  lockError.textContent = "";
+  const pw = passwordInput.value;
+  if (!pw || pw.length < 4) {
+    lockError.textContent = "Passwort muss mindestens 4 Zeichen haben.";
+    return;
+  }
+
+  let saltEntry = await idbGet("meta", "salt");
+  const firstRun = !saltEntry;
+
+  let saltBuf;
+  if (firstRun) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    saltBuf = salt.buffer;
+    await idbPut("meta", { key: "salt", value: bufToB64(salt) });
+  } else {
+    saltBuf = b64ToBuf(saltEntry.value);
+  }
+
+  try {
+    const key = await deriveKey(pw, saltBuf);
+
+    if (firstRun) {
+      const enc = new TextEncoder();
+      const check = await encryptBytes(key, enc.encode("vault-ok"));
+      await idbPut("meta", { key: "check", value: check });
+    } else {
+      const checkEntry = await idbGet("meta", "check");
+      const plain = await decryptBytes(key, checkEntry.value.iv, checkEntry.value.data);
+      const text = new TextDecoder().decode(plain);
+      if (text !== "vault-ok") throw new Error("Falsches Passwort");
+    }
+
+    sessionKey = key;
+    passwordInput.value = "";
+    lockScreen.classList.add("hidden");
+    mainScreen.classList.remove("hidden");
+    await refreshDocs();
+  } catch (e) {
+    lockError.textContent = "Falsches Passwort.";
+  }
+}
+
+lockBtn.addEventListener("click", () => {
+  sessionKey = null;
+  mainScreen.classList.add("hidden");
+  lockScreen.classList.remove("hidden");
+});
+
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+async function refreshDocs() {
+  const docs = await idbGetAll("documents");
+  docListEl.innerHTML = "";
+  emptyState.classList.toggle("hidden", docs.length > 0);
+
+  docs
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .forEach((doc) => {
+      const card = document.createElement("div");
+      card.className = "doc-card";
+      const date = new Date(doc.createdAt).toLocaleDateString("de-DE");
+      card.innerHTML = `
+        <div class="doc-info">
+          <div class="doc-name">${escapeHtml(doc.name)}</div>
+          <div class="doc-meta">${escapeHtml(doc.category)} · ${date}</div>
+        </div>
+        <div class="doc-actions"></div>
+      `;
+      const actions = card.querySelector(".doc-actions");
+
+      const viewBtn = document.createElement("button");
+      viewBtn.className = "small secondary";
+      viewBtn.textContent = "Öffnen";
+      viewBtn.onclick = () => openDoc(doc);
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "small danger";
+      delBtn.textContent = "Löschen";
+      delBtn.onclick = () => deleteDoc(doc);
+
+      actions.appendChild(viewBtn);
+      actions.appendChild(delBtn);
+      docListEl.appendChild(card);
+    });
+}
+
+// --- Hinzufügen ---
+addBtn.addEventListener("click", () => {
+  fileInput.value = "";
+  docNameInput.value = "";
+  addModal.classList.remove("hidden");
+});
+cancelAddBtn.addEventListener("click", () => addModal.classList.add("hidden"));
+
+fileInput.addEventListener("change", () => {
+  const file = fileInput.files[0];
+  if (file && !docNameInput.value) {
+    docNameInput.value = file.name.replace(/\.[^.]+$/, "");
+  }
+});
+
+confirmAddBtn.addEventListener("click", async () => {
+  const file = fileInput.files[0];
+  if (!file) { alert("Bitte zuerst eine Datei auswählen."); return; }
+  if (!docNameInput.value.trim()) { alert("Bitte einen Namen eingeben."); return; }
+
+  const arrayBuf = await file.arrayBuffer();
+  const enc = await encryptBytes(sessionKey, arrayBuf);
+
+  const id = crypto.randomUUID();
+  await idbPut("documents", {
+    id,
+    name: docNameInput.value.trim(),
+    category: docCategoryInput.value,
+    mimeType: file.type || "application/octet-stream",
+    fileName: file.name,
+    createdAt: new Date().toISOString(),
+    iv: enc.iv,
+    data: enc.data,
+  });
+
+  addModal.classList.add("hidden");
+  await refreshDocs();
+});
+
+// --- Öffnen (entschlüsseln + anzeigen/herunterladen) ---
+async function openDoc(doc) {
+  try {
+    const plainBuf = await decryptBytes(sessionKey, doc.iv, doc.data);
+    const blob = new Blob([plainBuf], { type: doc.mimeType });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) {
+    alert("Konnte Dokument nicht entschlüsseln.");
+  }
+}
+
+// --- Löschen ---
+async function deleteDoc(doc) {
+  if (!confirm(`"${doc.name}" wirklich unwiderruflich löschen?`)) return;
+  await idbDelete("documents", doc.id);
+  await refreshDocs();
+}
+
+// --- Backup: exportiert den gesamten (weiterhin verschlüsselten) Tresor als Datei ---
+backupBtn.addEventListener("click", async () => {
+  const salt = await idbGet("meta", "salt");
+  const check = await idbGet("meta", "check");
+  const docs = await idbGetAll("documents");
+
+  const exportObj = { salt, check, docs, exportedAt: new Date().toISOString() };
+  const json = JSON.stringify(exportObj);
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `private-docs-vault-backup-${new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+});
+</script>
+</body>
+</html>
